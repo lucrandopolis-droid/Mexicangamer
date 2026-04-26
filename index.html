@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mexican Run: Definitive Edition 🌮</title>
+<style>
+    body { margin:0; overflow:hidden; background:#000; font-family: 'Verdana', sans-serif; cursor: none; }
+    canvas { display:block; image-rendering: high-quality; }
+
+    /* Telas de Overlay */
+    .screen {
+        position:absolute; width:100%; height:100%;
+        background: radial-gradient(circle, #2c3e50 0%, #000 100%);
+        color:white; display:flex; justify-content:center; align-items:center;
+        flex-direction:column; z-index: 100; transition: 0.5s;
+    }
+
+    h1 { 
+        font-size: 90px; color: #f1c40f; margin: 0;
+        text-shadow: 0 10px 0 #c0392b, 0 15px 5px rgba(0,0,0,0.3);
+        letter-spacing: 5px; transform: rotate(-1deg);
+        animation: pulseTitle 2s infinite ease-in-out;
+    }
+    @keyframes pulseTitle { 0%, 100% { transform: scale(1) rotate(-1deg); } 50% { transform: scale(1.02) rotate(1deg); } }
+
+    h2 { font-size: 30px; text-shadow: 0 2px 5px #000; color: #ecf0f1; }
+
+    .btn {
+        padding:20px 70px; font-size:30px; border:none; border-radius:50px;
+        background: linear-gradient(#f39c12, #d35400); color:white;
+        cursor: pointer; font-weight: bold; margin-top: 30px;
+        box-shadow: 0 10px 0 #8e44ad; transition: 0.2s;
+        text-transform: uppercase;
+    }
+    .btn:hover { transform: scale(1.1); background: #e67e22; box-shadow: 0 12px 0 #9b59b6; }
+    .btn:active { transform: translateY(8px); box-shadow: 0 2px 0 #8e44ad; }
+
+    #charSelection { display: flex; flex-direction: column; align-items: center; }
+    #charCanvasContainer { display: flex; gap: 50px; margin-top: 30px; }
+    .char-card {
+        padding: 20px; background: rgba(255,255,255,0.05); border: 4px solid transparent;
+        border-radius: 20px; cursor: pointer; transition: 0.3s; text-align: center;
+    }
+    .char-card:hover { background: rgba(255,255,255,0.15); border-color: #f1c40f; transform: scale(1.05); }
+    .char-card p { margin: 10px 0 0 0; font-weight: bold; font-size: 18px; text-shadow: 0 2px 2px #000; }
+</style>
+</head>
+<body>
+
+<div id="startScreen" class="screen">
+    <p style="color: #f1c40f; font-weight: bold; letter-spacing: 2px;">¡PREPÁRATE PARA!</p>
+    <h1>MEXICAN RUN</h1>
+    <p style="color: rgba(255,255,255,0.7); margin-top: 20px;">¡Corre rápido, salta los cráneos y come tacos!</p>
+    <button class="btn" onclick="showSelection()">START</button>
+</div>
+
+<div id="selectionScreen" class="screen" style="display:none;">
+    <h2>ELIJE TU HÉROE</h2>
+    <div id="charCanvasContainer">
+        <div class="char-card" onclick="pick('male')">
+            <canvas id="maleCanvas" width="120" height="150"></canvas>
+            <p>JUAN</p>
+        </div>
+        <div class="char-card" onclick="pick('female')">
+            <canvas id="femaleCanvas" width="120" height="150"></canvas>
+            <p>MARIA</p>
+        </div>
+    </div>
+</div>
+
+<div id="gameOverScreen" class="screen" style="display:none; background: rgba(0,0,0,0.95);">
+    <h1 style="color: #e74c3c;">¡ESTÁS MUERTO!</h1>
+    <p id="finalStat" style="font-size: 26px; color: #f1c40f; margin: 20px 0;"></p>
+    <button class="btn" onclick="location.reload()">REPLAY</button>
+</div>
+
+<canvas id="game"></canvas>
+
+<script>
+// --- CANVAS PRINCIPAL ---
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+canvas.width = innerWidth; canvas.height = innerHeight;
+
+// --- ESTADO DO JOGO ---
+let gameState = "start"; // start, selection, playing, gameOver
+let speed = 7;
+let score = 0;
+let distance = 0;
+let tacosCount = 0;
+let objects = [];
+let particles = [];
+let frame = 0;
+let charColor = "#2980b9";
+
+// --- SONS (Bibliotecas Free) ---
+const playSound = (src) => {
+    let s = new Audio(src); s.volume = 0.3; s.play().catch(()=>{});
+};
+const sound_jump = "https://cdn.pixabay.com/audio/2022/03/21/audio_4947983637.mp3";
+const sound_coin = "https://cdn.pixabay.com/audio/2021/08/04/audio_3497d3910c.mp3";
+const sound_power = "https://cdn.pixabay.com/audio/2024/02/13/audio_73e7354974.mp3";
+const sound_hit = "https://cdn.pixabay.com/audio/2021/08/04/audio_1089201993.mp3";
+
+// --- NAVEGAÇÃO ENTRE TELAS ---
+function showSelection() {
+    gameState = "selection";
+    document.getElementById("startScreen").style.display = "none";
+    document.getElementById("selectionScreen").style.display = "flex";
+    drawCharacterIcons();
+}
+
+function pick(gender) {
+    charColor = (gender === 'male') ? "#2980b9" : "#ff69b4";
+    document.getElementById("selectionScreen").style.display = "none";
+    gameState = "playing";
+    setupGameDecor();
+    spawnLoop();
+    gameLoop();
+}
+
+// --- DESENHO DOS PERSONAGENS NO MENU ---
+function drawCharacterIcons() {
+    const maleCtx = document.getElementById("maleCanvas").getContext("2d");
+    const femaleCtx = document.getElementById("femaleCanvas").getContext("2d");
+    drawMexicanSprite(maleCtx, 60, 110, 1, 0, false, "#2980b9");
+    drawMexicanSprite(femaleCtx, 60, 110, 1, 0, false, "#ff69b4");
+}
+
+// --- GERADOR DE CENÁRIO (PARALLAX ATIVO) ---
+let parallaxLayers = [[], [], []]; // [Longe, Meio, Perto]
+const setupGameDecor = () => {
+    // Montanhas longe (lentíssimo)
+    for(let i=0; i<3; i++) parallaxLayers[0].push({x: i*800, w: 800, h: 250+Math.random()*150, color: "#3e1919"});
+    // Dunas meio (lento)
+    for(let i=0; i<5; i++) parallaxLayers[1].push({x: i*500, w: 500, h: 100+Math.random()*80, color: "#a04000"});
+    // Cactos/Pedras perto (rápido)
+    for(let i=0; i<10; i++) parallaxLayers[2].push({x: Math.random()*canvas.width, type: Math.random()>0.4 ? 'cactus' : 'rock'});
+};
+
+// --- EFEITOS ESPECIAIS (PARTÍCULAS E GLOW) ---
+function createParticles(x, y, color, count, vx_mod=1) {
+    for(let i=0; i<count; i++) {
+        particles.push({
+            x, y, vx: (Math.random()-0.5)*10*vx_mod, vy: (Math.random()-0.5)*10,
+            life: 1.0, color, size: 2+Math.random()*4
+        });
+    }
+}
+const startGlow = (ctx, color, blur) => { ctx.save(); ctx.shadowBlur = blur; ctx.shadowColor = color; };
+const endGlow = (ctx) => { ctx.restore(); };
+
+// --- ENTIDADES: PLAYER ---
+let player = {
+    x: 120, y: canvas.height - 150, w: 55, h: 70,
+    vy: 0, gravity: 0.85, jump: -18, grounded: true,
+    lives: 3, hit: 0, power: null, pTimer: 0,
+    walkAnim: 0
+};
+
+function drawMexicanSprite(ctx_ptr, x, y, scaleY, angle, isHit, bodyColor) {
+    ctx_ptr.save();
+    ctx_ptr.translate(x, y);
+    ctx_ptr.rotate(angle);
+    ctx_ptr.scale(1, scaleY); // Squash and Stretch
+    if(isHit && frame % 10 < 5) ctx_ptr.globalAlpha = 0.2;
+
+    // Sombra Projetada
+    ctx_ptr.fillStyle = "rgba(0,0,0,0.15)";
+    ctx_ptr.beginPath(); ctx_ptr.ellipse(0, 45, 30, 8, 0, 0, Math.PI*2); ctx_ptr.fill();
+
+    // Pernas (Animação de Corrida)
+    let legCycle = Math.sin(frame * 0.2);
+    ctx_ptr.fillStyle = "#333";
+    ctx_ptr.fillRect(-15, 30, 10, 15 + legCycle*5); // Perna D
+    ctx_ptr.fillRect(5, 30, 10, 15 - legCycle*5);  // Perna E
+
+    // Corpo (Poncho)
+    ctx_ptr.fillStyle = bodyColor;
+    ctx_ptr.fillRect(-player.w/2, -player.h/2 + 5, player.w, 35);
+    ctx_ptr.fillStyle = "#f1c40f"; ctx_ptr.fillRect(-player.w/2, -10, player.w, 8); // Listra 1
+    ctx_ptr.fillStyle = "#c0392b"; ctx_ptr.fillRect(-player.w/2, 5, player.w, 4);   // Listra 2
+
+    // Cabeça
+    ctx_ptr.fillStyle = "#ffdbac"; ctx_ptr.fillRect(-12, -player.h/2 - 15, 25, 25);
+    // Bigode lendário
+    ctx_ptr.fillStyle = "#111";
+    ctx_ptr.fillRect(-18, -25, 36, 12); ctx_ptr.fillRect(-22, -18, 10, 8); ctx_ptr.fillRect(12, -18, 10, 8);
+
+    // Sombrero Magnífico
+    startGlow(ctx_ptr, "#f39c12", 15);
+    ctx_ptr.fillStyle = "#d35400"; ctx_ptr.fillRect(-50, -player.h/2 - 25, 100, 15); // Aba larga
+    ctx_ptr.fillStyle = "#f39c12"; ctx_ptr.fillRect(-20, -player.h/2 - 50, 40, 30); // Topo
+    endGlow(ctx_ptr);
+
+    // Efeito de Poder Visual
+    if(player.power === 'shield') {
+        startGlow(ctx_ptr, "#00f2fe", 20);
+        ctx_ptr.strokeStyle = "rgba(0, 242, 254, 0.5)"; ctx_ptr.lineWidth = 6;
+        ctx_ptr.beginPath(); ctx_ptr.arc(0, -10, 65, 0, Math.PI*2); ctx_ptr.stroke();
+        endGlow(ctx_ptr);
+    }
+
+    ctx_ptr.restore();
+    ctx_ptr.globalAlpha = 1;
+}
+
+// --- ENTIDADES: OBJETOS (ESQUELETO, TACO, PODERES) ---
+function spawnLoop() {
+    if(gameState !== "playing") return;
+    let r = Math.random();
+    let type = "enemy";
+    if(r > 0.65 && r < 0.88) type = "taco";
+    else if(r > 0.88 && r < 0.94) type = "chili";
+    else if(r > 0.94) type = "shield";
+
+    objects.push({
+        x: canvas.width + 100,
+        y: (type === "enemy") ? canvas.height - 120 : canvas.height - 250 - Math.random()*200,
+        w: 45, h: 45, type: type, phase: 0
+    });
+    setTimeout(spawnLoop, Math.max(350, 1800 - (speed * 90)));
+}
+
+// --- LOOP PRINCIPAL DO JOGO ---
+function gameLoop() {
+    if(gameState !== "playing") return;
+    frame++;
+    ctx.clearRect(0,0, canvas.width, canvas.height);
+
+    // 1. CÉU DINÂMICO
+    let gradSky = ctx.createLinearGradient(0,0,0,canvas.height);
+    gradSky.addColorStop(0, "#1a2a6c"); gradSky.addColorStop(0.7, "#f21212"); gradSky.addColorStop(1, "#f39c12");
+    ctx.fillStyle = gradSky; ctx.fillRect(0,0,canvas.width, canvas.height);
+
+    // 2. PARALLAX LAYERS (Fundo)
+    parallaxLayers[0].forEach(m => { // Montanhas Longe
+        m.x -= speed * 0.15; if(m.x < -m.w) m.x = canvas.width;
+        ctx.fillStyle = m.color; ctx.beginPath(); ctx.moveTo(m.x, canvas.height); ctx.lineTo(m.x+m.w/2, canvas.height-m.h); ctx.lineTo(m.x+m.w, canvas.height); ctx.fill();
+    });
+    parallaxLayers[1].forEach(d => { // Dunas Meio
+        d.x -= speed * 0.3; if(d.x < -d.w) d.x = canvas.width;
+        ctx.fillStyle = d.color; ctx.beginPath(); ctx.ellipse(d.x+d.w/2, canvas.height, d.w/2, d.h, 0, Math.PI, 0); ctx.fill();
+    });
+
+    // 3. CHÃO (Terra com textura processual)
+    ctx.fillStyle = "#a04000"; ctx.fillRect(0, canvas.height-80, canvas.width, 80);
+    for(let i=0; i<30; i++) { // Granulado de areia
+        ctx.fillStyle = i % 2 == 0 ? "#8e3901" : "#d35400";
+        ctx.fillRect(Math.abs(Math.sin(frame*0.01+i)*canvas.width), canvas.height-80 + Math.random()*80, 2, 2);
+    }
+    ctx.fillStyle = "#e67e22"; ctx.fillRect(0, canvas.height-80, canvas.width, 8);
+
+    // 4. DECORAÇÃO PERTO (Cactos/Pedras - Rápido)
+    parallaxLayers[2].forEach(d => {
+        d.x -= speed * 0.9; if(d.x < -150) d.x = canvas.width + 100;
+        if(d.type === 'cactus') {
+            ctx.fillStyle = "#1e8449"; ctx.fillRect(d.x, canvas.height-140, 15, 60); ctx.fillRect(d.x-10, canvas.height-120, 10, 8); ctx.fillRect(d.x+15, canvas.height-110, 10, 8);
+        } else {
+            ctx.fillStyle = "#707b7c"; ctx.fillRect(d.x, canvas.height-100, 40, 20);
+        }
+    });
+
+    // 5. JOGADOR (Física e Desenho)
+    player.y += player.vy; player.vy += player.gravity;
+    let sY = 1.0; // Squash Factor
+
+    if(player.y >= canvas.height - 150) { // Aterrisagem
+        if(!player.grounded) { sY = 0.7; createParticles(player.x+25, player.y+60, "#e67e22", 15); } // Impacto
+        player.y = canvas.height - 150; player.grounded = true; player.vy = 0;
+    } else { // No ar
+        player.grounded = false;
+        sY = 1 + player.vy * 0.02; // Estica conforme cai
+    }
+
+    if(player.grounded) player.walkAnim = Math.sin(frame * 0.2) * 5; // Balanço natural
+    else player.walkAnim = 0;
+
+    if(player.power === 'chili') { // Rastro Chili
+        createParticles(player.x, player.y + 30 + player.walkAnim, "#ff4757", 2, -2);
+    }
+
+    if(player.hit > 0) player.hit--;
+    if(player.pTimer > 0) { player.pTimer--; if(player.pTimer === 0) player.power = null; }
+
+    drawMexicanSprite(ctx, player.x + 25, player.y + 35 + player.walkAnim, sY, player.vy*0.01, player.hit>0, charColor);
+
+    // 6. OBJETOS (Desenho e Colisão)
+    objects.forEach((obj, i) => {
+        obj.x -= (player.power === 'chili' ? speed * 2 : speed);
+        obj.phase += 0.15;
+        let lift = Math.sin(obj.phase) * 10; // Flutuação suave
+
+        if(obj.type === "enemy") { // Esqueleto Gráfico
+            startGlow(ctx, "#c0392b", 10);
+            ctx.fillStyle = "#fff"; ctx.fillRect(obj.x, obj.y, obj.w, obj.h);
+            ctx.fillStyle = "#111"; ctx.fillRect(obj.x+8, obj.y+10, 10, 10); ctx.fillRect(obj.x+27, obj.y+10, 10, 10);
+            endGlow(ctx);
+        } else if(obj.type === "taco") { // Taco Gráfico
+            startGlow(ctx, "#f1c40f", 20);
+            ctx.save(); ctx.translate(obj.x+obj.w/2, obj.y+obj.h/2 + lift);
+            ctx.fillStyle = "#f1c40f"; ctx.beginPath(); ctx.arc(0,0,25,0,Math.PI,true); ctx.fill();
+            ctx.fillStyle = "#e67e22"; ctx.fillRect(-20, -5, 40, 5); // Recheio
+            ctx.restore();
+            endGlow(ctx);
+        } else { // Poderes
+            let icon = obj.type === 'chili' ? "🌶️" : "🛡️";
+            ctx.font = "50px Arial"; ctx.fillText(icon, obj.x, obj.y + lift);
+        }
+
+        // Colisão (AABB centralizada)
+        if(Math.abs((player.x+25) - (obj.x+25)) < 45 && Math.abs((player.y+35) - (obj.y+25)) < 55) {
+            if(obj.type === "enemy") {
+                if(player.power === 'chili') { 
+                    score += 500; createParticles(obj.x+20, obj.y+20, "#fff", 20); objects.splice(i,1); // Mata inimigo
+                } else if(player.power === 'shield') { 
+                    player.power = null; playSound(sound_hit); createParticles(obj.x+20, obj.y+20, "#00f2fe", 15); objects.splice(i,1); // Escudo quebra
+                } else if(player.hit === 0) { 
+                    player.lives--; player.hit = 70; playSound(sound_hit); createParticles(player.x+25, player.y+35, "#ff0000", 25);
+                    if(player.lives <= 0) gameActive = false; objects.splice(i,1); // Dano
+                }
+            } else if(obj.type === "taco") { 
+                tacosCount++; score += 1000; playSound(sound_coin); createParticles(obj.x+20, obj.y+20, "#f1c40f", 15); objects.splice(i,1); 
+            } else { // Pegou Poder
+                player.power = obj.type; player.pTimer = 350; // ~6 segundos
+                playSound(sound_power); createParticles(obj.x+20, obj.y+20, (obj.type=='chili'?"#ff4757":"#00f2fe"), 15); objects.splice(i,1); 
+            }
+        }
+        if(obj.x < -150) objects.splice(i,1);
+    });
+
+    // 7. PARTÍCULAS
+    particles.forEach((p, i) => {
+        p.x += p.vx; p.y += p.vy; p.life -= 0.02;
+        ctx.fillStyle = p.color; ctx.globalAlpha = p.life;
+        ctx.fillRect(p.x, p.y, p.size, p.size);
+        if(p.life <= 0) particles.splice(i,1);
+    });
+    ctx.globalAlpha = 1;
+
+    // 8. HUD (Interface de Polida)
+    startGlow(ctx, "#000", 5);
+    ctx.fillStyle = "#fff"; ctx.font = "bold 26px Verdana";
+    ctx.fillText("SCORE: " + score.toLocaleString(), 30, 50);
+    ctx.fillText("TACOS: " + tacosCount, 30, 85);
+    ctx.fillStyle = "#ff4757";
+    ctx.fillText("LIVES: " + "❤️".repeat(player.lives), 30, 120);
+    if(player.power) {
+        ctx.fillStyle = player.power === 'chili' ? "#ff4757" : "#00f2fe";
+        ctx.fillRect(30, 135, (player.pTimer / 350) * 150, 10);
+    }
+    endGlow(ctx);
+
+    speed += 0.002; distance++;
+    if(player.lives <= 0) endGame();
+    else requestAnimationFrame(gameLoop);
+}
+
+// --- FIM DE JOGO ---
+function endGame() {
+    gameState = "gameOver";
+    document.getElementById("finalStat").innerText = `SCORE: ${score.toLocaleString()} | TACOS: ${tacosCount}`;
+    document.getElementById("gameOverScreen").style.display = "flex";
+}
+
+// --- CONTROLES E INPUT ---
+const handleAction = () => {
+    if(gameState === "playing" && player.grounded) {
+        player.vy = player.jump; player.grounded = false;
+        playSound(sound_jump); createParticles(player.x+25, player.y+60, "#d35400", 10);
+    }
+}
+window.addEventListener("mousedown", (e) => { e.preventDefault(); handleAction(); });
+window.addEventListener("touchstart", (e) => { e.preventDefault(); handleAction(); });
+window.addEventListener("keydown", (e) => { if(e.code === "Space" || e.code === "ArrowUp") { e.preventDefault(); handleAction(); } });
+</script>
+</body>
+</html>
